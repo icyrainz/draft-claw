@@ -1,7 +1,19 @@
 mod bot_reply;
+mod poll_task;
 
 use crate::opt::*;
 
+use crate::models::card::*;
+use crate::models::draft_data::*;
+use crate::models::draft_game::*;
+use crate::models::*;
+
+use crate::db_access;
+use crate::db_access::*;
+
+use crate::app_context::*;
+
+use std::time::Duration;
 use std::{collections::HashMap, env, sync::Arc};
 
 use indicium::simple::SearchIndex;
@@ -14,15 +26,17 @@ use serenity::{
 };
 
 use itertools::Itertools;
+use tokio::time::timeout;
 
-use crate::models::{card::*, draft_data::DraftPick};
-use crate::{app_context::AppContext, models::draft_game::DraftGame};
-use crate::{
-    db_access::{self, get_last_draft_record},
-    models::draft_game::DraftVote,
-};
+// use crate::models::{card::*, draft_data::DraftPick};
+// use crate::{app_context::AppContext, models::draft_game::DraftGame};
+// use crate::{
+//     db_access::{self, get_last_draft_record},
+//     models::draft_game::DraftVote,
+// };
 
 use self::bot_reply::BotReply;
+use self::poll_task::poll_next_draft_selection;
 
 const DRAFT_CMD: &str = if cfg!(debug_assertions) {
     "!dd"
@@ -94,7 +108,7 @@ impl TypeMapKey for BotAppContext {
     type Value = Arc<AppContext>;
 }
 
-fn log(s: String) {
+pub fn log(s: String) {
     log_if(s.as_str(), DbgFlg::Bot);
 }
 
@@ -471,22 +485,37 @@ async fn process_draft_command(ctx: &Context, channel_id: ChannelId, user: User,
                             }
                         }
                         DRAFT_COMMIT_CMD => match get_chosen_pick(&game_id).await {
-                            Ok(chosen_pick) => match pick_card(&game_id, chosen_pick).await {
-                                Ok((draft_pick, chosen_pick_str)) => {
-                                    reply.add(format!(
-                                        "[{}] committed card for pick [{}]:\n{}",
-                                        user.name.to_string(),
-                                        draft_pick.to_string(),
-                                        chosen_pick_str
-                                    ));
-                                }
-                                Err(err) => {
-                                    reply.add(format!("Unable to pick: {}", err));
+                            Ok(chosen_pick) => {
+                                match pick_card(&game_id, chosen_pick).await {
+                                    Ok((draft_pick, chosen_pick_str)) => {
+                                        reply.add(format!(
+                                            "[{}] committed card for pick [{}]:\n{}",
+                                            user.name.to_string(),
+                                            draft_pick.to_string(),
+                                            chosen_pick_str
+                                        ));
 
-                                    send_message(&ctx, channel_id, &reply.to_string()).await;
-                                    return;
+                                        let child_task = tokio::task::spawn(async move {
+                                            let res = timeout(
+                                                Duration::from_secs(10),
+                                                poll_next_draft_selection(
+                                                    game_id.as_ref(),
+                                                    &draft_pick,
+                                                ),
+                                            )
+                                            .await;
+
+                                            log("Finished polling".to_string());
+                                        });
+                                    }
+                                    Err(err) => {
+                                        reply.add(format!("Unable to pick: {}", err));
+
+                                        send_message(&ctx, channel_id, &reply.to_string()).await;
+                                        return;
+                                    }
                                 }
-                            },
+                            }
                             Err(err) => {
                                 reply.add(format!("Unable to get pick: {}", err));
 

@@ -1,0 +1,66 @@
+#V2
+select * from draft_record where game_id = "C4UU1MSy"
+select * from draft_record where game_id = "C4UU1MSy" order by pick desc limit 1
+delete from draft_record where game_id = "C4UU1MSy" and pick.pick_str = "p4p7"
+select * from draft_record where game_id = "C4UU1MSy" order by pick desc limit 1
+select * from draft_game
+clear
+cls
+select * from draft_game
+select * from draft_vote
+select * from draft_record where game_id = "C4UU1MSy" order by pick desc limit 1
+SELECT vote_index FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19 GROUP BY vote_index ORDER BY count() LIMIT 1
+SELECT vote_index FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19 GROUP BY vote_index
+select *from draft_vote
+select * from draft_vote
+select * from draft_vote group by vote_idx
+select count(), vote_idx from draft_vote group by vote_idx
+select count(), vote_idx from draft_vote group by vote_idx order by count()
+select count(), vote_idx from draft_vote group by vote_idx order by count
+select count(), vote_idx from draft_vote group by vote_idx order by count limit 1
+select vote_idx from draft_vote group by vote_idx order by count limit 1
+select count(), vote_idx from draft_vote group by vote_idx order by count limit 1
+select count(), vote_idx from draft_vote group by vote_idx order by count desc limit 1
+SELECT vote_index, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick = {\\"pick_id\\":19,\\"pick_str\\":\\"p2p7\\"} GROUP BY vote_index ORDER BY count DESC LIMIT 
+SELECT vote_index, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick = {"pick_id":19,"pick_str":"p2p7"} GROUP BY vote_index ORDER BY count DESC LIMIT 
+SELECT vote_index, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19 GROUP BY vote_index ORDER BY count DESC LIMIT 
+SELECT vote_index, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19 GROUP BY vote_index ORDER BY count DESC LIMIT 1
+select * from draft_vote
+SELECT vote_index, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19 GROUP BY vote_index ORDER BY count DESC LIMIT 1
+SELECT vote_index, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' GROUP BY vote_index ORDER BY count DESC LIMIT 1
+select * from draft_vote
+SELECT vote_index, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' GROUP BY vote_index
+SELECT vote_idx, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draf\nt_pick.pick_id = 19 GROUP BY vote_idx ORDER BY count DESC LIMIT 1\n
+SELECT vote_idx, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19 GROUP BY vote_idx ORDER BY count DESC LIMIT 1\n
+select * from draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 1
+select * from draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19
+delete from draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 1
+select * from draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19
+delete * from draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 1
+delete draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 1
+delete * from draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 1
+select * from draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19
+delete * from draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19
+delete draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19
+select * from draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19
+SELECT vote_idx, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draf\nt_pick.pick_id = 19 GROUP BY vote_idx ORDER BY count DESC LIMIT 1\n
+SELECT vote_idx, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19 GROUP BY vote_idx ORDER BY count DESC LIMIT 1\n
+select * from draft_record
+SELECT vote_idx, count() FROM draft_vote WHERE game_id = 'C4UU1MSy' AND draft_pick.pick_id = 19 GROUP BY vote_idx ORDER BY count DESC LIMIT 1\n
+select * from draft_record
+select * from draft_record where game_id = 'C4UU1MSy'
+select selected_card from draft_record where game_id = 'C4UU1MSy'
+select selected_card, selection_card_vec from draft_record where game_id = 'C4UU1MSy'
+select selected_card, * from draft_record where game_id = 'C4UU1MSy'
+select selected_card, selection_vec from draft_record where game_id = 'C4UU1MSy'
+select selected_card, selection_vec[0] from draft_record where game_id = 'C4UU1MSy'
+select selection_vec[selected_card] from draft_record where game_id = 'C4UU1MSy'
+select selection_vec[$selected_card] from draft_record where game_id = 'C4UU1MSy'
+select selected_card, selection_vec from draft_record where game_id = 'C4UU1MSy'
+select * 
+select * from tables
+select * from draft_games
+select * from draftgames
+select * from draftgame
+select * from draft_game
+select * from ns.draft_game

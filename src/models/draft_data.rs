@@ -83,10 +83,13 @@ impl DraftPick {
     pub fn get_expected_card_selection_count(&self) -> u8 {
         12 - (self.pick_id - 1) % 12
     }
-}
 
-fn get_next_draft_pick(pick: &DraftPick) -> DraftPick {
-    DraftPick::new(pick.pick_id + 1)
+    pub fn next(&self) -> Option<DraftPick> {
+        match self.pick_id {
+            valid if 1 <= valid && valid < 48 => Some(DraftPick::new(valid + 1)),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -118,7 +121,7 @@ mod test {
             pick_str: "p1p1".to_string(),
             pick_id: 1,
         };
-        let next_pick1 = get_next_draft_pick(&pick1);
+        let next_pick1 = pick1.next().unwrap();
         assert_eq!(next_pick1.pick_id, 2);
         assert_eq!(next_pick1.pick_str, "p1p2");
 
@@ -126,7 +129,7 @@ mod test {
             pick_str: "p1p12".to_string(),
             pick_id: 12,
         };
-        let next_pick2 = get_next_draft_pick(&pick2);
+        let next_pick2 = pick2.next().unwrap();
         assert_eq!(next_pick2.pick_id, 13);
         assert_eq!(next_pick2.pick_str, "p2p1");
     }

@@ -1,6 +1,6 @@
-use std::fs::File;
 use std::collections::{HashMap, HashSet};
-use std::io::{BufReader, BufRead};
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 
 use crate::models::card::Card;
 use crate::models::card_rating::CardRating;

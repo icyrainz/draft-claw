@@ -1,0 +1,5 @@
+- Split long message > 2000 characters before sending discord message
+- Add ability to simulate click on regular interval to avoid client timeout
+- Show deck list by re-constructing deck hanger view with small images
+- Use SQS to push notification after committing card selection
+- Add a wait loop after commiting card

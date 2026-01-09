@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
-default = ["capture-interactive"]
+default = ["bot"]
 capture = ["dep:leptess", "dep:image", "dep:opencv"]
 capture-interactive = ["capture", "dep:terminal-menu"]
 bot = ["dep:serenity"]
