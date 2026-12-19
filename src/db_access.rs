@@ -21,9 +21,12 @@ fn log(s: String) {
 }
 
 async fn get_db() -> Res<Surreal<Client>> {
-    let host = env::var("SURREAL_DB_HOST").expect("SURREAL_DB_HOST not set");
-    let user = env::var("SURREAL_DB_USER").expect("SURREAL_DB_USER not set");
-    let pass = env::var("SURREAL_DB_PASS").expect("SURREAL_DB_PASS not set");
+    let host = env::var("SURREAL_DB_HOST")
+        .map_err(|_| "SURREAL_DB_HOST environment variable not set")?;
+    let user = env::var("SURREAL_DB_USER")
+        .map_err(|_| "SURREAL_DB_USER environment variable not set")?;
+    let pass = env::var("SURREAL_DB_PASS")
+        .map_err(|_| "SURREAL_DB_PASS environment variable not set")?;
 
     log(format!("Connecting to {}", host));
     let db = Surreal::new::<Https>(host).await.err_to_str()?;
