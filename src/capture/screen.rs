@@ -107,24 +107,16 @@ fn capture_game_window_adb(output_path: &str) -> Result<(), String> {
 //     pub static ref PICK_NUM_POSITION: ScreenRect = ScreenRect::new(1419, 1495, 277, 43);
 // }
 
-// 1920 x 1080
+// Screen positions loaded from configuration
+// Configurable via SCREEN_WIDTH and SCREEN_HEIGHT environment variables
+// Default: 1920x1080
 lazy_static! {
-    pub static ref CARD_POSITIONS: Vec<ScreenRect> = vec![
-        ScreenRect::new(393, 250, 160, 14),
-        ScreenRect::new(615, 250, 160, 14),
-        ScreenRect::new(839, 250, 160, 14),
-        ScreenRect::new(1062, 250, 160, 14),
-        ScreenRect::new(393, 565, 160, 14),
-        ScreenRect::new(615, 565, 160, 14),
-        ScreenRect::new(839, 565, 160, 14),
-        ScreenRect::new(1062, 565, 160, 14),
-        ScreenRect::new(393, 880, 160, 14),
-        ScreenRect::new(615, 880, 160, 14),
-        ScreenRect::new(839, 880, 160, 14),
-        ScreenRect::new(1062, 880, 160, 14),
-    ];
-    pub static ref DECK_POSITIONS: Vec<(ScreenRect, ScreenRect)> = vec![];
-    pub static ref PICK_NUM_POSITION: ScreenRect = ScreenRect::new(1055, 1008, 185, 31);
+    static ref SCREEN_CONFIG: super::screen_config::ScreenConfig =
+        super::screen_config::ScreenConfig::from_env();
+
+    pub static ref CARD_POSITIONS: Vec<ScreenRect> = SCREEN_CONFIG.card_positions.clone();
+    pub static ref DECK_POSITIONS: Vec<(ScreenRect, ScreenRect)> = SCREEN_CONFIG.deck_positions.clone();
+    pub static ref PICK_NUM_POSITION: ScreenRect = SCREEN_CONFIG.pick_num_position.clone();
 }
 
 pub struct ScreenData {

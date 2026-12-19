@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 
+use indicium::simple::SearchIndex;
+
 use crate::models::card::Card;
 use crate::models::card_rating::CardRating;
 
@@ -65,4 +67,35 @@ pub fn get_card_rating_list() -> Vec<CardRating> {
             rating: rating.to_string(),
         })
         .collect()
+}
+
+/// Creates a search index from card data for efficient fuzzy searching.
+/// The index maps card names to their card data.
+pub fn load_card_search_index() -> SearchIndex<String> {
+    let card_data = load_card_hashmap_by_name();
+    let mut card_index = SearchIndex::default();
+
+    for (key, _value) in card_data.iter() {
+        card_index.insert(key, key);
+    }
+
+    card_index
+}
+
+/// Creates a search index from a list of cards (for capture mode).
+/// The index maps card names to the card name strings (not Card objects).
+pub fn create_card_search_index(cards: &[Card]) -> SearchIndex<String> {
+    cards.iter().fold(SearchIndex::default(), |mut acc, card| {
+        acc.insert(&card.name, &card.name);
+        acc
+    })
+}
+
+/// Creates a search index from a list of strings.
+/// Useful for searching within a subset of items (e.g., current draft picks).
+pub fn create_string_search_index(items: &[String]) -> SearchIndex<String> {
+    items.iter().fold(SearchIndex::default(), |mut acc, item| {
+        acc.insert(item, item);
+        acc
+    })
 }
