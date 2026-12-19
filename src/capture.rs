@@ -16,6 +16,7 @@ mod card_matcher;
 mod image_uploader;
 mod ocr_engine;
 mod screen;
+mod screen_config;
 
 const GAME_ID_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 const GAME_ID_LENGTH: usize = 8;
@@ -347,10 +348,7 @@ pub struct RuntimeData {
 fn initialize_runtime_data() -> RuntimeData {
     let cards = card_loader::load_card_data();
 
-    let card_index = cards.iter().fold(SearchIndex::default(), |mut acc, card| {
-        acc.insert(&card.name, card);
-        acc
-    });
+    let card_index = card_loader::create_card_search_index(&cards);
 
     let card_map = cards.iter().fold(HashMap::new(), |mut acc, card| {
         acc.insert(card.name.clone(), card.clone());

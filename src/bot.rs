@@ -1,6 +1,9 @@
 mod bot_reply;
 mod poll_task;
 
+#[cfg(test)]
+mod tests;
+
 use crate::opt::*;
 
 use crate::models::card::*;
@@ -26,6 +29,7 @@ use serenity::{
 };
 
 use itertools::Itertools;
+use strsim::levenshtein;
 use tokio::time::timeout;
 
 // use crate::models::{card::*, draft_data::DraftPick};
@@ -64,6 +68,48 @@ const DRAFT_PIC_CMD: &str = "pic";
 const CARD_COMMAND: &str = "!card";
 
 const DRAFT_THREAD_PREFIX: &str = "draft";
+
+// Validation constants
+const GAME_ID_LENGTH: usize = 8;
+const MAX_CARD_INDEX: u8 = 11; // 0-11 for 12 cards
+
+/// Validates that a game ID has the correct format (8 alphanumeric characters).
+fn validate_game_id(game_id: &str) -> Result<(), String> {
+    if game_id.is_empty() {
+        return Err("Game ID cannot be empty".to_string());
+    }
+
+    if game_id.len() != GAME_ID_LENGTH {
+        return Err(format!(
+            "Invalid game ID format. Expected {} characters, got {}",
+            GAME_ID_LENGTH,
+            game_id.len()
+        ));
+    }
+
+    if !game_id.chars().all(|c| c.is_alphanumeric()) {
+        return Err("Game ID must contain only alphanumeric characters".to_string());
+    }
+
+    Ok(())
+}
+
+/// Validates and parses a card index from a string (should be 0-11).
+fn validate_card_index(index_str: &str) -> Result<u8, String> {
+    let index = index_str
+        .trim()
+        .parse::<u8>()
+        .map_err(|_| format!("Invalid card index '{}'. Must be a number", index_str))?;
+
+    if index > MAX_CARD_INDEX {
+        return Err(format!(
+            "Card index {} is out of range. Must be between 0 and {}",
+            index, MAX_CARD_INDEX
+        ));
+    }
+
+    Ok(index)
+}
 
 const CHANNEL_LIST_FILE: &str = "./resource/discord_channels.txt";
 
@@ -112,12 +158,13 @@ pub fn log(s: String) {
     log_if(s.as_str(), DbgFlg::Bot);
 }
 
-fn load_channel_list() -> Vec<ChannelId> {
-    let file = std::fs::File::open(CHANNEL_LIST_FILE).expect("Failed to open channel list file");
+fn load_channel_list() -> Result<Vec<ChannelId>, String> {
+    let file = std::fs::File::open(CHANNEL_LIST_FILE)
+        .map_err(|e| format!("Failed to open channel list file '{}': {}", CHANNEL_LIST_FILE, e))?;
     let reader = std::io::BufReader::new(file);
-    let channel_list: Vec<ChannelId> =
-        serde_json::from_reader(reader).expect("Failed to parse channel list file");
-    channel_list
+    let channel_list: Vec<ChannelId> = serde_json::from_reader(reader)
+        .map_err(|e| format!("Failed to parse channel list file '{}': {}", CHANNEL_LIST_FILE, e))?;
+    Ok(channel_list)
 }
 
 async fn get_draft_data(game_id: &str) -> Option<(DraftPick, String)> {
@@ -128,10 +175,7 @@ async fn get_draft_data(game_id: &str) -> Option<(DraftPick, String)> {
 }
 
 async fn find_card_in_list(list: &[String], input_str: &str) -> Option<u8> {
-    let card_index = list.iter().fold(SearchIndex::default(), |mut acc, item| {
-        acc.insert(item, item);
-        acc
-    });
+    let card_index = crate::card_loader::create_string_search_index(list);
     let search_result = card_index.search(input_str);
 
     let search_in_list_result = list
@@ -159,26 +203,77 @@ fn get_card_internal(
     input_str: &str,
 ) -> Result<Card, String> {
     let search_result = card_index.search(input_str);
-    let found_card_name: &str;
-    match search_result.len() {
+
+    let found_card_name: String = match search_result.len() {
         1 => {
-            found_card_name = search_result[0];
+            // Exact single match found
+            search_result[0].to_string()
         }
         0 => {
-            return Err("No card found".to_string());
+            // No matches from index search - try fuzzy matching across all cards
+            let normalized_input = input_str.trim().to_lowercase();
+
+            let mut matches: Vec<(usize, &String)> = card_data
+                .keys()
+                .map(|card_name| {
+                    let distance = levenshtein(&normalized_input, &card_name.to_lowercase());
+                    (distance, card_name)
+                })
+                .collect();
+
+            matches.sort_by_key(|(dist, _)| *dist);
+
+            if let Some((best_dist, best_name)) = matches.first() {
+                // If the best match is reasonably close (edit distance <= 3), use it
+                if *best_dist <= 3 {
+                    best_name.to_string()
+                } else {
+                    // Show top 3 closest matches as suggestions
+                    let suggestions = matches
+                        .iter()
+                        .take(3)
+                        .map(|(_, name)| format!("[{}]", name))
+                        .collect::<Vec<String>>()
+                        .join(", ");
+                    return Err(format!("No exact match found. Did you mean: {}", suggestions));
+                }
+            } else {
+                return Err("No card found".to_string());
+            }
         }
         _ => {
-            let found_cards = search_result
-                .iter()
-                .take(3)
-                .map(|s| format!("[{}]", s))
-                .collect::<Vec<String>>()
-                .join(", ");
-            return Err(format!("Multiple cards found: {}", &found_cards));
-        }
-    }
+            // Multiple results from index - rank by edit distance and pick the best
+            let normalized_input = input_str.trim().to_lowercase();
 
-    card_data.get(found_card_name).cloned().ok_or_else(|| {
+            let best_match = search_result
+                .iter()
+                .map(|card_name| {
+                    let distance = levenshtein(&normalized_input, &card_name.to_lowercase());
+                    (distance, *card_name)
+                })
+                .min_by_key(|(dist, _)| *dist);
+
+            if let Some((best_distance, best_name)) = best_match {
+                // If the best match is very close (distance <= 2), auto-select it
+                if best_distance <= 2 {
+                    best_name.to_string()
+                } else {
+                    // Otherwise, show the options for user to be more specific
+                    let found_cards = search_result
+                        .iter()
+                        .take(5)
+                        .map(|s| format!("[{}]", s))
+                        .collect::<Vec<String>>()
+                        .join(", ");
+                    return Err(format!("Multiple cards found: {}", &found_cards));
+                }
+            } else {
+                return Err("No card found".to_string());
+            }
+        }
+    };
+
+    card_data.get(&found_card_name).cloned().ok_or_else(|| {
         format!(
             "Card {} not found in data. Data contains {} cards",
             found_card_name,
@@ -191,13 +286,13 @@ async fn get_cards(ctx: &Context, input_strs: &[String]) -> Result<Vec<Card>, St
     let card_index = {
         let data = ctx.data.read().await;
         data.get::<BotCardIndex>()
-            .expect("Expected CardIndex in TypeMap.")
+            .ok_or("CardIndex not initialized in TypeMap")?
             .clone()
     };
     let card_data = {
         let data = ctx.data.read().await;
         data.get::<BotCardData>()
-            .expect("Expected CardData in TypeMap.")
+            .ok_or("CardData not initialized in TypeMap")?
             .clone()
     };
 
@@ -229,11 +324,18 @@ async fn send_message(ctx: &Context, channel_id: ChannelId, msg: &str) {
     log(format!("Send to channel {}: {}", channel_id, msg));
 }
 
-async fn register_game_in_cache(ctx: &Context, channel_id: u64, game_id: &str) {
+/// Sends multiple messages to a Discord channel (for messages that exceed 2000 chars).
+async fn send_messages(ctx: &Context, channel_id: ChannelId, messages: &[String]) {
+    for msg in messages {
+        send_message(ctx, channel_id, msg).await;
+    }
+}
+
+async fn register_game_in_cache(ctx: &Context, channel_id: u64, game_id: &str) -> Result<(), String> {
     let cache_lock = {
         let data = ctx.data.read().await;
         data.get::<BotCache>()
-            .expect("Expected BotCache in TypeMap.")
+            .ok_or("BotCache not initialized in TypeMap")?
             .clone()
     };
 
@@ -244,10 +346,12 @@ async fn register_game_in_cache(ctx: &Context, channel_id: u64, game_id: &str) {
             .and_modify(|e| *e = game_id.to_string())
             .or_insert(game_id.to_string());
     }
+
+    Ok(())
 }
 
 async fn own_game(ctx: &Context, user: &str, channel_id: u64, game_id: &str) -> Result<(), String> {
-    register_game_in_cache(ctx, channel_id, game_id).await;
+    register_game_in_cache(ctx, channel_id, game_id).await?;
 
     let mut draft_game: DraftGame;
     match db_access::get_draft_game(game_id)
@@ -398,9 +502,8 @@ async fn vote_card(
 async fn get_cached_data(ctx: &Context, cache_key: &str) -> Option<String> {
     let cache_lock = {
         let data = ctx.data.read().await;
-        data.get::<BotCache>()
-            .expect("Expected BotCache in TypeMap.")
-            .clone()
+        // Return None if BotCache is not initialized instead of panicking
+        data.get::<BotCache>()?.clone()
     };
 
     let cache = cache_lock.read().await;
@@ -422,27 +525,42 @@ async fn process_draft_command(ctx: &Context, channel_id: ChannelId, user: User,
                     reply.add(get_help_text());
                 }
                 DRAFT_REG_CMD => {
-                    let game_id = args;
+                    let game_id = args.trim();
 
-                    register_game_in_cache(&ctx, channel_id_number, game_id).await;
-
-                    reply.add(format!(
-                        "Game [{}] is now registered to {}",
-                        game_id, &user.name
-                    ));
+                    // Validate game ID format
+                    if let Err(e) = validate_game_id(game_id) {
+                        reply.add(format!("Invalid game ID: {}", e));
+                    } else {
+                        match register_game_in_cache(&ctx, channel_id_number, game_id).await {
+                            Ok(_) => {
+                                reply.add(format!(
+                                    "Game [{}] is now registered to {}",
+                                    game_id, &user.name
+                                ));
+                            }
+                            Err(e) => {
+                                reply.add(format!("Failed to register game: {}", e));
+                            }
+                        }
+                    }
                 }
                 DRAFT_OWN_CMD => {
-                    let game_id = args;
+                    let game_id = args.trim();
 
-                    match own_game(ctx, &user.name, channel_id_number, game_id).await {
-                        Ok(_) => {
-                            reply.add(format!(
-                                "Game [{}] is now owned by [{}]",
-                                game_id, &user.name
-                            ));
-                        }
-                        Err(err) => {
-                            reply.add(format!("Unable to own game: [{}]", err));
+                    // Validate game ID format
+                    if let Err(e) = validate_game_id(game_id) {
+                        reply.add(format!("Invalid game ID: {}", e));
+                    } else {
+                        match own_game(ctx, &user.name, channel_id_number, game_id).await {
+                            Ok(_) => {
+                                reply.add(format!(
+                                    "Game [{}] is now owned by [{}]",
+                                    game_id, &user.name
+                                ));
+                            }
+                            Err(err) => {
+                                reply.add(format!("Unable to own game: [{}]", err));
+                            }
                         }
                     }
                 }
@@ -458,14 +576,24 @@ async fn process_draft_command(ctx: &Context, channel_id: ChannelId, user: User,
                         None => {
                             reply.add(format!("No game is registered in this channel"));
 
-                            send_message(&ctx, channel_id, &reply.to_string()).await;
+                            send_messages(&ctx, channel_id, &reply.to_messages()).await;
                             return;
                         }
                     };
 
                     match other {
                         DRAFT_VOTE_CMD => {
-                            let vote = args;
+                            let vote = args.trim();
+
+                            // Validate card index
+                            match validate_card_index(vote) {
+                                Ok(_) => {}
+                                Err(e) => {
+                                    reply.add(format!("Invalid vote: {}", e));
+                                    send_messages(&ctx, channel_id, &reply.to_messages()).await;
+                                    return;
+                                }
+                            }
 
                             match vote_card(&ctx, &game_id, &user.name, vote).await {
                                 Ok((draft_pick, picked_card_str)) => {
@@ -479,7 +607,7 @@ async fn process_draft_command(ctx: &Context, channel_id: ChannelId, user: User,
                                 Err(err) => {
                                     reply.add(format!("Err: {}", err));
 
-                                    send_message(&ctx, channel_id, &reply.to_string()).await;
+                                    send_messages(&ctx, channel_id, &reply.to_messages()).await;
                                     return;
                                 }
                             }
@@ -495,23 +623,42 @@ async fn process_draft_command(ctx: &Context, channel_id: ChannelId, user: User,
                                             chosen_pick_str
                                         ));
 
-                                        let child_task = tokio::task::spawn(async move {
-                                            let res = timeout(
-                                                Duration::from_secs(10),
-                                                poll_next_draft_selection(
-                                                    game_id.as_ref(),
-                                                    &draft_pick,
-                                                ),
+                                        // Spawn background task to poll for next pick
+                                        let poll_game_id = game_id.clone();
+                                        let poll_pick = draft_pick.clone();
+                                        tokio::task::spawn(async move {
+                                            // Timeout is 6 minutes (longer than internal 5 minute timeout)
+                                            match timeout(
+                                                Duration::from_secs(360),
+                                                poll_next_draft_selection(&poll_game_id, &poll_pick),
                                             )
-                                            .await;
-
-                                            log("Finished polling".to_string());
+                                            .await
+                                            {
+                                                Ok(Ok(next_pick)) => {
+                                                    log(format!(
+                                                        "✓ Successfully detected next pick: {}",
+                                                        next_pick.pick_str
+                                                    ));
+                                                }
+                                                Ok(Err(poll_err)) => {
+                                                    log(format!(
+                                                        "✗ Polling failed for game {}: {}",
+                                                        poll_game_id, poll_err
+                                                    ));
+                                                }
+                                                Err(_timeout_err) => {
+                                                    log(format!(
+                                                        "✗ Polling timeout (360s) for game {}. Task killed.",
+                                                        poll_game_id
+                                                    ));
+                                                }
+                                            }
                                         });
                                     }
                                     Err(err) => {
                                         reply.add(format!("Unable to pick: {}", err));
 
-                                        send_message(&ctx, channel_id, &reply.to_string()).await;
+                                        send_messages(&ctx, channel_id, &reply.to_messages()).await;
                                         return;
                                     }
                                 }
@@ -519,7 +666,7 @@ async fn process_draft_command(ctx: &Context, channel_id: ChannelId, user: User,
                             Err(err) => {
                                 reply.add(format!("Unable to get pick: {}", err));
 
-                                send_message(&ctx, channel_id, &reply.to_string()).await;
+                                send_messages(&ctx, channel_id, &reply.to_messages()).await;
                                 return;
                             }
                         },
@@ -556,7 +703,7 @@ async fn process_draft_command(ctx: &Context, channel_id: ChannelId, user: User,
         }
     }
 
-    send_message(&ctx, channel_id, &reply.to_string()).await;
+    send_messages(&ctx, channel_id, &reply.to_messages()).await;
 }
 
 async fn process_card_command(ctx: &Context, channel_id: ChannelId, user: User, args: &str) {
@@ -575,7 +722,7 @@ async fn process_card_command(ctx: &Context, channel_id: ChannelId, user: User, 
         }
     }
 
-    send_message(&ctx, channel_id, &reply.to_string()).await;
+    send_messages(&ctx, channel_id, &reply.to_messages()).await;
 }
 
 fn get_help_text() -> String {
@@ -631,8 +778,10 @@ impl EventHandler for BotHandler {
     }
 }
 
-pub async fn init_client(context: &AppContext) -> Client {
-    let token = env::var("DISCORD_TOKEN").expect("Expected DISCORD_TOKEN in the environment");
+pub async fn init_client(context: &AppContext) -> Result<Client, String> {
+    let token = env::var("DISCORD_TOKEN")
+        .map_err(|_| "DISCORD_TOKEN environment variable not set. Please set it to your Discord bot token.".to_string())?;
+
     let intents = GatewayIntents::GUILD_MESSAGES
         | GatewayIntents::DIRECT_MESSAGES
         | GatewayIntents::MESSAGE_CONTENT;
@@ -640,22 +789,19 @@ pub async fn init_client(context: &AppContext) -> Client {
     let client = Client::builder(&token, intents)
         .event_handler(BotHandler)
         .await
-        .expect("Err creating client");
+        .map_err(|e| format!("Failed to create Discord client: {}", e))?;
+
     {
         let mut data = client.data.write().await;
         let card_data = crate::card_loader::load_card_hashmap_by_name();
-        let mut card_index = SearchIndex::default();
-
-        for (key, value) in card_data.iter() {
-            card_index.insert(key, value);
-        }
+        let card_index = crate::card_loader::load_card_search_index();
 
         // Read list of channel from CHANNEL_LIST_FILE
-        let mut file =
-            std::fs::File::open(CHANNEL_LIST_FILE).expect("Unable to open channel list file");
+        let mut file = std::fs::File::open(CHANNEL_LIST_FILE)
+            .map_err(|e| format!("Unable to open channel list file '{}': {}", CHANNEL_LIST_FILE, e))?;
         let mut contents = String::new();
         std::io::Read::read_to_string(&mut file, &mut contents)
-            .expect("Unable to read channel list file");
+            .map_err(|e| format!("Unable to read channel list file '{}': {}", CHANNEL_LIST_FILE, e))?;
 
         data.insert::<BotCardData>(Arc::new(card_data));
         data.insert::<BotCardIndex>(Arc::new(card_index));
@@ -663,21 +809,26 @@ pub async fn init_client(context: &AppContext) -> Client {
         let mut initial_data: HashMap<String, String> = HashMap::new();
         initial_data.insert(CHANNEL_LIST_KEY.to_string(), contents);
 
-        // Pre-loaded data for testing
-        // TODO: Remove this
-        initial_data.insert(format!("Akio"), format!("C4UU1MSy"));
-        // end of pre-loaded data
+        // Pre-loaded data initialization complete
 
         data.insert::<BotCache>(Arc::new(RwLock::new(initial_data)));
     }
 
-    client
+    Ok(client)
 }
 
 pub async fn main(context: &AppContext) {
-    let mut client = init_client(context).await;
+    let mut client = match init_client(context).await {
+        Ok(client) => client,
+        Err(e) => {
+            eprintln!("Failed to initialize Discord client: {}", e);
+            eprintln!("Please check your environment variables and configuration.");
+            std::process::exit(1);
+        }
+    };
 
     if let Err(why) = client.start().await {
-        println!("Client error: {:?}", why);
+        eprintln!("Discord client error: {:?}", why);
+        std::process::exit(1);
     }
 }
